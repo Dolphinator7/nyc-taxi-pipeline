@@ -1,31 +1,32 @@
-from airflow import DAG
-from airflow.operators.bash import BashOperator
 from datetime import datetime
 
-default_args = {
-    'owner': 'airflow',
-    'start_date': datetime(2025, 7, 1),
-    'retries': 1,
-}
+from airflow.decorators import dag, task
 
-with DAG(
-    dag_id='ingest_yellow_taxi',
-    default_args=default_args,
-    schedule_interval='@once',
-    catchup=False,
-    tags=['ny_taxi'],
-) as dag:
 
-    ingest_to_postgres = BashOperator(
-        task_id='ingest_csv_to_postgres',
-        bash_command=(
-            'python /opt/airflow/dags/ingest_data.py '
-            '--user=root '
-            '--password=root '
-            '--host=postgres '
-            '--port=5432 '
-            '--db=ny_taxi '
-            '--table_name=yellow_taxi_data '
-            '--csv_file=/opt/airflow/dags/yellow_tripdata_2021-01.csv'
-        ),
-    )
+@dag(
+    dag_id="ingest_yellow_taxi",
+    start_date=datetime(2021, 1, 1),
+    end_date=datetime(2021, 3, 1),
+    schedule="@monthly",
+    catchup=True,
+    max_active_runs=1,
+    default_args={"retries": 2},
+    tags=["ny_taxi"],
+)
+def ingest_yellow_taxi():
+    @task
+    def load(data_interval_start=None):
+        from ingest_data import ingest
+
+        ingest(data_interval_start.strftime("%Y-%m"))
+
+    @task
+    def quality_check(data_interval_start=None):
+        from ingest_data import check
+
+        check(data_interval_start.strftime("%Y-%m"))
+
+    load() >> quality_check()
+
+
+ingest_yellow_taxi()
