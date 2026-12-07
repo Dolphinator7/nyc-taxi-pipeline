@@ -1,60 +1,49 @@
-version: "3.9"
-
+# Local development only: the default logins below are not for production.
 services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_USER: root
-      POSTGRES_PASSWORD: root
+      POSTGRES_USER: taxi
+      POSTGRES_PASSWORD: taxi
       POSTGRES_DB: ny_taxi
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
-      - ./pg_data:/var/lib/postgresql/data
-    networks:
-      - taxi-network
-
-  pgadmin:
-    image: dpage/pgadmin4
-    environment:
-      PGADMIN_DEFAULT_EMAIL: admin@admin.com
-      PGADMIN_DEFAULT_PASSWORD: root
-    ports:
-      - "8080:80"
-    depends_on:
-      - postgres
-    networks:
-      - taxi-network
-
-  metabase:
-    image: metabase/metabase
-    ports:
-      - "3000:3000"
-    networks:
-      - taxi-network
+      - pg_data:/var/lib/postgresql/data
+      - ./sql/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD", "psql", "-h", "127.0.0.1", "-U", "taxi", "-d", "airflow", "-c", "SELECT 1"]
+      interval: 5s
+      retries: 20
 
   airflow:
     image: apache/airflow:2.9.1
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://root:root@postgres:5432/ny_taxi
-      AIRFLOW__CORE__FERNET_KEY: I-hWQWyjXZup88Ssv5ybnQMztqj05C-KuY4lY6ogCno=
-      AIRFLOW__CORE__LOAD_EXAMPLES: 'true'
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://taxi:taxi@postgres:5432/airflow
+      TAXI_DB_HOST: postgres
+      TAXI_DB_PORT: "5432"
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     volumes:
       - ./dags:/opt/airflow/dags
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     command: >
-      bash -c "
-        airflow db migrate &&
-        airflow users create --username admin --firstname admin --lastname admin --role Admin --password admin --email admin@admin.com &&
-        airflow webserver
-      "
-    networks:
-      - taxi-network
+      bash -c "airflow db migrate &&
+      (airflow users create --username admin --password admin --firstname Admin
+      --lastname User --role Admin --email admin@example.com || true) &&
+      (airflow scheduler & exec airflow webserver)"
 
-networks:
-  taxi-network:
-    driver: bridge
+  metabase:
+    image: metabase/metabase
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pg_data:
